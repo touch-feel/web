@@ -1,8 +1,4 @@
-                // 4. 将处理后的文本写回 DOM
-                textNodes.forEach((n, idx) => {
-                    if (/^\s*(?:【记住|台湾小|【写到|GOOGLE|（请记住|本书由|记住首发|请记住本|本书首发|追台湾|找台湾|看台湾|读台湾|天天看小说|（由于缓存|【由于缓存)/.test(converted[idx])) {
-                        n.nodeValue = "";
-                        return;
-                    }
-                    n.nodeValue = converted[idx];
-                });
+请记住
+本书由
+记住首发
+本书首发
