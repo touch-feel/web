@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         web_mobile
 // @namespace    http://tampermonkey.net/
-// @version      1.0.3
+// @version      1.0.4
 // @description  for personal use
 // @author       You
 // @include     *://*.google.*/search*
