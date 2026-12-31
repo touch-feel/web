@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         web_mobile
 // @namespace    http://tampermonkey.net/
-// @version      1.0.4
+// @version      1.0.5
 // @description  for personal use
 // @author       You
 // @include     *://*.google.*/search*
@@ -202,30 +202,24 @@
 // 1. 获取过滤规则（带缓存，5分钟过期）
 // ============================================================
     const FILTER_CACHE_KEY = 'NOVEL_FILTER';
-    const FILTER_CACHE_TTL = 5 * 60 * 1000; // 5 分钟
     const FILTER_URL = 'https://github.com/touch-feel/web/raw/refs/heads/main/novel-filter.txt';
+    const FILTER_UPDATE_INTERVAL = 10 * 60 * 1000; // 10 分钟
 
-
-
-    async function getFilterRegex() {
-        const cached = GM_getValue(FILTER_CACHE_KEY, null);
-        const now = Date.now();
-
-        // 缓存有效，直接使用
-        if (cached && cached.timestamp && (now - cached.timestamp) < FILTER_CACHE_TTL) {
-            return buildRegex(cached.rules);
+    // 外部可变的正则：首次同步从缓存构建
+    let filterRegex = (() => {
+        try {
+            const cached = GM_getValue(FILTER_CACHE_KEY, null);
+            if (cached && Array.isArray(cached.rules) && cached.rules.length > 0) {
+                return buildRegex(cached.rules);
+            }
+        } catch (e) {
+            console.error('[NOVEL_FILTER] 读取缓存失败:', e);
         }
-
-        // 缓存过期或不存在，从远程拉取
-        const rules = await fetchFilterRules();
-        GM_setValue(FILTER_CACHE_KEY, {
-            rules: rules,
-            timestamp: now
-        });
-        return buildRegex(rules);
-    }
+        return null; // 无缓存时不做过滤，等异步更新完成后生效
+    })();
 
     function buildRegex(rules) {
+        if (!rules || rules.length === 0) return null;
         // 对每条规则做正则转义，避免规则中的特殊字符破坏正则
         const escaped = rules.map(r => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
         return new RegExp(`^[\\s\\[({【［（｛]*(?:${escaped.join('|')})`);
@@ -239,7 +233,6 @@
                 responseType: 'text',
                 onload: (response) => {
                     if (response.status === 200) {
-                        // 按行分割，去除空行和首尾空格
                         const rules = response.responseText
                             .split('\n')
                             .map(line => line.trim())
@@ -253,6 +246,26 @@
             });
         });
     }
+
+// 从 URL 拉取并更新缓存与正则变量
+    async function updateFilterCache() {
+        try {
+            const rules = await fetchFilterRules();
+            GM_setValue(FILTER_CACHE_KEY, {
+                rules: rules,
+                timestamp: Date.now()
+            });
+            filterRegex = buildRegex(rules);
+            console.log('[NOVEL_FILTER] 过滤规则已更新，共', rules.length, '条');
+        } catch (e) {
+            console.error('[NOVEL_FILTER] 更新过滤规则失败:', e);
+        }
+    }
+
+    // 异步任务：立即更新一次，之后每 10 分钟更新一次
+    updateFilterCache();
+    setInterval(updateFilterCache, FILTER_UPDATE_INTERVAL);
+
 
 
 
@@ -383,24 +396,14 @@
                     n.nodeValue = converted[idx];
                 });*/
 
-                (async () => {
-                    try {
-                        const filterRegex = await getFilterRegex();
-                        textNodes.forEach((n, idx) => {
-                            if (filterRegex.test(converted[idx])) {
-                                n.nodeValue = "";
-                                return;
-                            }
-                            n.nodeValue = converted[idx];
-                        });
-                    } catch (e) {
-                        console.error('[NOVEL_FILTER] 获取过滤规则失败:', e);
-                        // 降级：拉取失败时不做过滤，直接写回
-                        textNodes.forEach((n, idx) => {
-                            n.nodeValue = converted[idx];
-                        });
+                // 同步使用 filterRegex（无需 await）
+                textNodes.forEach((n, idx) => {
+                    if (filterRegex && filterRegex.test(converted[idx])) {
+                        n.nodeValue = "";
+                        return;
                     }
-                })();
+                    n.nodeValue = converted[idx];
+                });
             }
 
             // 3. 转换单个章节（仅当未标记）
